@@ -47,7 +47,8 @@
 .dice-debug button.fold { width: 28px; padding: 4px 0; }
 
 .dice-debug .readout {
-  padding: 8px 12px 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -55,7 +56,6 @@
 .dice-debug .readout .label { width: 84px; flex-shrink: 0; color: var(--muted); }
 .dice-debug .readout .good { color: #4ade80; font-weight: 600; }
 .dice-debug .readout .warn { color: var(--accent); font-weight: 600; }
-.dice-debug .hint { margin: 0; padding: 2px 12px 8px; color: var(--faint); font-size: 11px; border-bottom: 1px solid var(--border); }
 
 .dice-debug section { padding: 4px 12px 10px; }
 .dice-debug h3 {

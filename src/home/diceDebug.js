@@ -47,9 +47,8 @@ export function createDebugPanel(tray) {
 
   // ---- Live readouts
   const readout = el("div", "readout");
-  const hint = el("p", "hint", "Only applies with ?\u2060debug · click a value to reset it"); // \u2060: keep "?debug" on one line
 
-  panel.append(header, readout, hint);
+  panel.append(header, readout);
 
   // ---- Sliders
   for (const group of PANEL) {
