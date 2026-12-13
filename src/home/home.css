@@ -35,31 +35,10 @@
 
 /* Empty spot where the dice rest at first (they can roll anywhere on the page) */
 .hero-dice {
-  position: relative;
   height: 190px;
   border-radius: 12px;
 }
 .hero-dice:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-
-/* While the dice are away, the spot shows where they belong (diceTray.js places the
-   outlines); clicking it calls them back */
-.dice-home {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.3s;
-}
-.hero-dice.dice-away { cursor: pointer; }
-.hero-dice.dice-away .dice-home { opacity: 1; }
-.dice-home span {
-  position: absolute;
-  border: 1.5px dashed var(--faint);
-  border-radius: 22%;
-  transition: border-color 0.2s;
-}
-.dice-home span.taken { visibility: hidden; }
-.hero-dice.dice-away:hover .dice-home span { border-color: var(--accent); }
 
 /* Transparent canvas laid over the page around what's on screen (diceTray.js sets its
    top and height). It scrolls with the page and ignores the pointer; diceTray.js takes

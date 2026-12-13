@@ -5,8 +5,6 @@
 //   - press and hold a die          -> the other die jumps into your hand too: throw both, or let go to roll them
 //   - shake while holding           -> the dice rattle and tumble in your hand
 //   - Space / Enter on the anchor   -> both dice roll (keyboard)
-//   - dice thrown away from the anchor -> the anchor shows their empty spots; clicking it
-//                                       (or Space / Enter) flies them back home
 //
 // How it fits into the page:
 //   - The dice live in page coordinates: a point on the floor maps to a page pixel by a plain
@@ -190,7 +188,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   const steer = new CANNON.Vec3();
   const spin = new CANNON.Vec3();
   world.addEventListener("postStep", holdStep);
-  world.addEventListener("postStep", flyStep);
 
   function holdStep() {
     if (!grab) return;
@@ -388,7 +385,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     measurePage();
     fitWorld();
     fitView();
-    if (!running) checkHome();
     wake();
   }
 
@@ -465,7 +461,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   }
 
   function roll() {
-    flights.forEach((_, d) => land(d));
     dice.forEach((d) => toss(d));
     buzz(10);
     afterThrow();
@@ -518,7 +513,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     }
     running = false;
     renderer.setAnimationLoop(null);
-    checkHome();
   }
 
   // ---------- Input (watched on window; only presses on a die are taken over) ----------
@@ -574,7 +568,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
 
     const die = dieAt(e);
     if (!die) return; // not a die: leave it to the page
-    land(die); // caught mid-flight home
 
     e.preventDefault(); // no text selection or focus change under the die
     swallowClick = true;
@@ -612,7 +605,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     if (!grab || grab.moved) return;
     for (const d of dice) {
       if (grab.dice.includes(d)) continue;
-      land(d);
       grab.dice.push(d);
       d.body.allowSleep = false;
       d.body.wakeUp();
@@ -901,12 +893,9 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   anchor.addEventListener("keydown", (e) => {
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
-      if (away) recall();
-      else roll();
+      roll();
     }
   });
-  // A click on the spot itself (not on a die: that click never gets here) calls them back
-  anchor.addEventListener("click", () => { if (away) recall(); });
 
   // Haptic tick on phones that support it
   let lastBuzz = 0;
@@ -915,120 +904,6 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     if (now - lastBuzz < 70 || !navigator.vibrate) return;
     lastBuzz = now;
     try { navigator.vibrate(ms); } catch { /* ignore */ }
-  }
-
-  // ---------- Calling the dice back ----------
-  //
-  // Thrown too far? While the dice rest away from the anchor, it shows dashed outlines where
-  // they belong. Clicking it (or Space / Enter) flies them home: each die lifts off wherever
-  // it is, arcs across the page tumbling, and drops onto its spot.
-
-  const HOME_SPACING = 1.6; // dice centers apart at home, as at the start
-  const LABEL_HOME = anchor.getAttribute("aria-label") || "";
-  const LABEL_AWAY = "The dice are somewhere else on the page. Click or press Space to bring them back.";
-  const flights = new Map(); // die -> { from, to, t, dur, rise }
-  let away = false;
-
-  const homeMark = document.createElement("div");
-  homeMark.className = "dice-home";
-  homeMark.setAttribute("aria-hidden", "true");
-  const spotMarks = Array.from({ length: count }, () => homeMark.appendChild(document.createElement("span")));
-  anchor.append(homeMark);
-
-  // Where each die rests at home, on the floor
-  function homeSpots() {
-    const a = anchor.getBoundingClientRect();
-    const x = (a.left + a.width / 2 + window.scrollX) / px;
-    const z = (a.top + a.height / 2 + window.scrollY) / (px * COS);
-    return Array.from({ length: count }, (_, i) => ({ x: x + (i - (count - 1) / 2) * HOME_SPACING, z }));
-  }
-
-  // Are the dice resting on the anchor? If not, show where they belong (outlines of their
-  // footprints on the floor; a spot a die already sits on stays plain)
-  function checkHome() {
-    const a = anchor.getBoundingClientRect();
-    const left = a.left + window.scrollX;
-    const top = a.top + window.scrollY;
-    const margin = px / 2;
-    const onAnchor = (d) => {
-      const x = d.body.position.x * px;
-      const y = d.body.position.z * px * COS;
-      return x > left - margin && x < left + a.width + margin && y > top - margin && y < top + a.height + margin;
-    };
-    away = !grab && flights.size === 0 && !dice.every(onAnchor);
-    anchor.classList.toggle("dice-away", away);
-    anchor.setAttribute("aria-label", away ? LABEL_AWAY : LABEL_HOME);
-    if (!away) return;
-    const w = px;
-    const h = px * COS;
-    homeSpots().forEach((spot, i) => {
-      const mark = spotMarks[i];
-      mark.style.left = `${a.width / 2 + (i - (count - 1) / 2) * HOME_SPACING * px - w / 2}px`;
-      mark.style.top = `${a.height / 2 - h / 2}px`;
-      mark.style.width = `${w}px`;
-      mark.style.height = `${h}px`;
-      mark.classList.toggle("taken", dice.some((d) => Math.hypot(d.body.position.x - spot.x, d.body.position.z - spot.z) < 0.9));
-    });
-  }
-
-  function recall() {
-    release();
-    const spots = homeSpots();
-    // The leftmost die takes the left spot, so their paths don't cross
-    [...dice].sort((p, q) => p.body.position.x - q.body.position.x).forEach((die, i) => {
-      const b = die.body;
-      const to = spots[i];
-      const dist = Math.hypot(to.x - b.position.x, to.z - b.position.z);
-      flights.set(die, {
-        from: b.position.clone(),
-        to: new CANNON.Vec3(to.x, 1.2, to.z),
-        t: 0,
-        dur: clamp(0.45 + Math.sqrt(dist) * 0.1, 0.5, 1.2), // seconds: farther takes a bit longer
-        rise: Math.min(2.2, 0.6 + dist * 0.06),            // arc height above the straight line
-      });
-      b.collisionResponse = false; // fly over everything, each other included
-      b.allowSleep = false;
-      b.wakeUp();
-      b.angularVelocity.set(rand(-12, 12), rand(-12, 12), rand(-12, 12));
-    });
-    away = false;
-    anchor.classList.remove("dice-away");
-    anchor.setAttribute("aria-label", LABEL_HOME);
-    buzz(10);
-    afterThrow();
-  }
-
-  // Position along the flight at u (0..1; past 1 only to read the speed at the end)
-  function flightAt(f, u, out) {
-    const e = u * u * (3 - 2 * u); // ease in and out across the page
-    return out.set(
-      f.from.x + (f.to.x - f.from.x) * e,
-      f.from.y + (f.to.y - f.from.y) * u + f.rise * Math.sin(Math.PI * u),
-      f.from.z + (f.to.z - f.from.z) * e,
-    );
-  }
-
-  const flyHere = new CANNON.Vec3();
-  const flyNext = new CANNON.Vec3();
-  function flyStep() {
-    flights.forEach((f, die) => {
-      const b = die.body;
-      f.t += STEP;
-      flightAt(f, Math.min(1, f.t / f.dur), flyHere);
-      flightAt(f, (f.t + STEP) / f.dur, flyNext);
-      b.position.copy(flyHere);
-      // Velocity along the path, so the die drops on in a natural way when the flight ends
-      flyNext.vsub(flyHere, b.velocity);
-      b.velocity.scale(1 / STEP, b.velocity);
-      if (f.t >= f.dur) land(die);
-    });
-  }
-
-  // End a die's flight home (it arrived, or got caught or rolled on the way): physics again
-  function land(die) {
-    if (!flights.delete(die)) return;
-    die.body.collisionResponse = true;
-    die.body.allowSleep = true;
   }
 
   // ---------- Start ----------
