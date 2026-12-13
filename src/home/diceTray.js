@@ -5,6 +5,7 @@
 //   - press and hold a die          -> the other die jumps into your hand too: throw both, or let go to roll them
 //   - shake while holding           -> the dice rattle and tumble in your hand
 //   - Space / Enter on the anchor   -> both dice roll (keyboard)
+//   - carry a die over the other     -> it parks just above it, lined up; let go to stack it
 //
 // How it fits into the page:
 //   - The dice live in page coordinates: a point on the floor maps to a page pixel by a plain
@@ -28,6 +29,7 @@ import {
   CanvasTexture,
   DirectionalLight,
   HemisphereLight,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   NeutralToneMapping,
@@ -36,6 +38,7 @@ import {
   Plane,
   PlaneGeometry,
   PMREMGenerator,
+  Quaternion,
   Raycaster,
   Scene,
   ShadowMaterial,
@@ -62,6 +65,10 @@ const HOLD_MAX_ACCEL = 1500; // cap on the hold spring, so a far-away die flies 
 const TAP_MS = 250;          // a press shorter than this without moving is a tap
 const FLICK_MIN = 12;        // after a tap or a put-down, the pointer must speed past this (dice/s) to flick
 const FLICK_SPAN_MS = 40;    // a flick's speed is measured over the pointer's last this-many ms
+const STACK_IN = 0.7;        // a held die parks over the other one when the pointer comes this close
+                             // (in dice, on screen) to that die's top face...
+const STACK_OUT = 1.2;       // ...and comes back to the hand when the pointer goes this far away
+const STACK_HOVER = 0.25;    // gap it parks at above the other die
 const FLAT_DOT = 0.94;       // a die is "flat" when one of its axes points this close to straight up
 const MAX_NUDGES = 4;        // give up re-nudging a die that rests on an edge after this many tries
 const REF_GRAVITY = 50;      // the tosses, hops and nudges below are written for this gravity (see pace())
@@ -187,6 +194,8 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   let grab = null; // { dice: [...], pointerId, target, shake, ... } while dice are held
   const steer = new CANNON.Vec3();
   const spin = new CANNON.Vec3();
+  const still = new Vector3();
+  const lined = new CANNON.Quaternion();
   world.addEventListener("postStep", holdStep);
 
   function holdStep() {
@@ -195,7 +204,9 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const s = Math.max(0, (grab.shake - tune.shakeStart) / (1 - tune.shakeStart));
     const t = performance.now() / 1000;
     const n = grab.dice.length;
-    const hand = grab.velocity;
+    // The hand's speed is only known from move events: once they stop, the hand has stopped.
+    // (Kept at its last value, it would keep pushing the dice ahead of the pointer.)
+    const hand = performance.now() - grab.lastMoveTime > 40 ? still : grab.velocity;
     const k = tune.holdStiffness * (1 - 0.5 * s); // shaken dice sit looser in the hand
     const c = tune.holdDamping * (1 - 0.3 * s);
     grab.dice.forEach((die, i) => {
@@ -205,15 +216,24 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       const wobble = s * tune.shakeWobble;
       const side = i % 2 ? 1 : -1;
       const gap = tune.pairGap - 0.35 * s;
-      const tx = grab.target.x + (i - (n - 1) / 2) * gap + side * Math.sin(t * 11) * wobble;
-      const ty = grab.target.y + Math.abs(Math.sin(t * 9 + die.phase)) * wobble;
-      const tz = grab.target.z + Math.cos(t * 8 + die.phase * 2) * wobble;
+      let tx = grab.target.x + (i - (n - 1) / 2) * gap + side * Math.sin(t * 11) * wobble;
+      let ty = grab.target.y + Math.abs(Math.sin(t * 9 + die.phase)) * wobble;
+      let tz = grab.target.z + Math.cos(t * 8 + die.phase * 2) * wobble;
+      let ref = hand; // the spring is damped relative to the hand's own motion...
+      if (grab.stackOn) {
+        // ...except while parked over the other die: then it holds still just above it
+        const base = grab.stackOn.body.position;
+        tx = base.x;
+        ty = base.y + 1 + STACK_HOVER;
+        tz = base.z;
+        ref = still;
+      }
 
-      // Spring toward the spot, damped relative to the hand's own motion, plus holding it up
+      // Spring toward the spot, plus holding it up
       steer.set(
-        k * (tx - b.position.x) + c * (hand.x - b.velocity.x),
-        k * (ty - b.position.y) + c * (hand.y - b.velocity.y),
-        k * (tz - b.position.z) + c * (hand.z - b.velocity.z),
+        k * (tx - b.position.x) + c * (ref.x - b.velocity.x),
+        k * (ty - b.position.y) + c * (ref.y - b.velocity.y),
+        k * (tz - b.position.z) + c * (ref.z - b.velocity.z),
       );
       const a = steer.length();
       if (a > HOLD_MAX_ACCEL) steer.scale(HOLD_MAX_ACCEL / a, steer);
@@ -221,7 +241,12 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       steer.scale(b.mass, steer);
       b.force.vadd(steer, b.force);
 
-      if (s > 0) {
+      if (grab.stackOn) {
+        // Turn to line up with the die below, so it lands square on it
+        alignedOn(die, grab.stackOn, lined);
+        b.quaternion.slerp(lined, 0.15, b.quaternion);
+        b.angularVelocity.set(0, 0, 0);
+      } else if (s > 0) {
         // Tumble toward this die's current spin, faster the harder the shake
         spin.copy(die.spin);
         spin.scale(s, spin);
@@ -273,6 +298,106 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
 
   // How close the die is to lying flat on one of its faces (1 = perfectly flat)
   const axis = new CANNON.Vec3();
+  // ---------- Stacking ----------
+
+  // While one die is held on its own: is the pointer over the other die (as seen on screen)?
+  // Then the held die parks just above it, lined up, and letting go stacks it (see release).
+  // The angled view makes a die carried high look as if it's over the other one when it's
+  // really in front of it, so the match is made where the eye makes it: on screen.
+  function aimStack(e) {
+    if (grab.dice.length !== 1) {
+      grab.stackOn = null;
+      return;
+    }
+    const held = grab.dice[0];
+    const r = canvas.getBoundingClientRect();
+    let best = null;
+    let bestDist = Infinity;
+    for (const d of dice) {
+      if (d === held || d.body.velocity.length() > 1 || flatness(d) < FLAT_DOT) continue;
+      onScreen.set(d.body.position.x, d.body.position.y + 0.5, d.body.position.z).project(camera);
+      const dist = Math.hypot(
+        e.clientX - (r.left + ((onScreen.x + 1) / 2) * r.width),
+        e.clientY - (r.top + ((1 - onScreen.y) / 2) * r.height),
+      ) / px;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = d;
+      }
+    }
+    // Picked up from on top of the other die: no parking until the pointer has left it once
+    if (!grab.stackArmed) {
+      grab.stackArmed = bestDist > STACK_OUT;
+      return;
+    }
+    grab.stackOn = best && bestDist < (grab.stackOn ? STACK_OUT : STACK_IN) ? best : null;
+  }
+
+  // Orientation that puts `die` square on `base`: the face that's up now stays up, and its
+  // sides turn the least way to line up with the base's sides. Written into a cannon quaternion.
+  const ALL_AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new Vector3(x, y, z));
+  const qDie = new Quaternion();
+  const qBase = new Quaternion();
+  const qOut = new Quaternion();
+  const mLocal = new Matrix4();
+  const mWorld = new Matrix4();
+  const UP = new Vector3(0, 1, 0);
+  function alignedOn(die, base, out) {
+    const q = die.body.quaternion;
+    const qb = base.body.quaternion;
+    qDie.set(q.x, q.y, q.z, q.w);
+    qBase.set(qb.x, qb.y, qb.z, qb.w);
+    const pick = (rot, score) => {
+      let best = null;
+      let bestScore = -Infinity;
+      for (const a of ALL_AXES) {
+        const w = a.clone().applyQuaternion(rot);
+        const v = score(w, a);
+        if (v > bestScore) {
+          bestScore = v;
+          best = { a, w };
+        }
+      }
+      return best;
+    };
+    const up = pick(qDie, (w) => w.y).a; // the die's own axis that points up
+    const side = Math.abs(up.x) > 0.5 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0);
+    const facing = side.clone().applyQuaternion(qDie).setY(0).normalize();
+    // the base's sides, flat on the floor: take the one closest to where the die's side faces
+    const dir = pick(qBase, (w) => (Math.abs(w.y) > 0.5 ? -Infinity : w.setY(0).normalize().dot(facing))).w;
+    mLocal.makeBasis(side, up, new Vector3().crossVectors(side, up)).transpose();
+    mWorld.makeBasis(dir, UP, new Vector3().crossVectors(dir, UP));
+    qOut.setFromRotationMatrix(mWorld.multiply(mLocal));
+    return out.set(qOut.x, qOut.y, qOut.z, qOut.w);
+  }
+
+  // Two dice resting against each other (one on top of the other, or leaning on it): box-on-
+  // box contacts jitter a little every step, which slowly walks the upper die off the edge and
+  // can keep the pair from ever falling asleep. Once such a pair has been calm for a moment,
+  // both go to sleep, so it stays put until something touches it.
+  const pairCalm = new Map();
+  function settleStacks(dt) {
+    for (let i = 0; i < dice.length; i++) {
+      for (let j = i + 1; j < dice.length; j++) {
+        const a = dice[i].body;
+        const b = dice[j].body;
+        const key = i * 16 + j;
+        const resting = a.position.distanceTo(b.position) < 1.6 && Math.max(a.position.y, b.position.y) > 0.6;
+        const calm = resting
+          && !grab?.dice.includes(dice[i]) && !grab?.dice.includes(dice[j])
+          && (a.sleepState !== CANNON.Body.SLEEPING || b.sleepState !== CANNON.Body.SLEEPING)
+          && [a, b].every((d) => d.velocity.length() < 0.8 && d.angularVelocity.length() < 1.2);
+        const time = calm ? (pairCalm.get(key) || 0) + dt : 0;
+        pairCalm.set(key, time);
+        if (time > 0.25) {
+          a.sleep();
+          b.sleep();
+          pairCalm.set(key, 0);
+        }
+      }
+    }
+  }
+
   function flatness(die) {
     let best = 0;
     for (const a of AXES) {
@@ -496,6 +621,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     world.step(STEP, dt, 8);
+    settleStacks(dt);
     render();
 
     const asleep = !grab && dice.every((d) => d.body.sleepState === CANNON.Body.SLEEPING);
@@ -520,6 +646,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   const raycaster = new Raycaster();
   const ndc = new Vector2();
   const hit = new Vector3();
+  const onScreen = new Vector3();
   const root = document.documentElement;
   let swallowClick = false; // the click that follows a press on a die must not reach the page
 
@@ -591,8 +718,13 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       velocity: new Vector3(),
       rawVelocity: null, // last unsmoothed hand velocity, for spotting shakes
       shake: 0,
+      stackOn: null,      // the other die, while the held one is parked above it to be stacked
+      stackArmed: false,  // stacking starts once the pointer has been away from the other die
       scoopTimer: setTimeout(scoop, tune.scoopMs),
     };
+    // A die resting on the other one sleeps (see settleStacks): wake both, so taking one off
+    // the stack lets the other fall or move too
+    dice.forEach((d) => d.body.wakeUp());
     die.body.allowSleep = false;
     die.body.wakeUp();
     root.classList.add("dice-grabbing");
@@ -684,6 +816,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     grab.last.copy(target);
     grab.lastTime = now;
     grab.target.copy(target);
+    aimStack(e);
     wake();
   });
 
@@ -695,7 +828,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   // last bit of movement as the finger lifts. A put-down holds still for longer first.
   function release(e) {
     if (!grab) return;
-    const { dice: held, downTime, samples, scoopTimer, pointerType, startX, startY } = grab;
+    const { dice: held, downTime, samples, scoopTimer, pointerType, startX, startY, stackOn } = grab;
     let { lastMoveTime } = grab;
     // A press too short for any move event in between still moved if it came up elsewhere
     const moved = grab.moved || (!!e && Math.hypot(e.clientX - startX, e.clientY - startY) > 6);
@@ -716,12 +849,15 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const lastSwing = handVelocity(samples, lastMoveTime); // the hand's last movement
     const hand = inTime ? lastSwing : new Vector3();
 
-    const tap = held.length === 1 && !moved && now - downTime < TAP_MS;
-    const thrown = inTime && hand.length() > 2;
+    // Parked over the other die: letting go stacks it. (To throw it instead, the hand moves
+    // away first, which takes it out of parking.)
+    const stack = stackOn;
+    const tap = !stack && held.length === 1 && !moved && now - downTime < TAP_MS;
+    const thrown = !stack && inTime && hand.length() > 2;
     const pair = held.length > 1;
 
     stats.release = {
-      kind: tap ? "Tap" : thrown ? "Thrown" : !moved ? "Put down (didn't move)"
+      kind: stack ? "Stacked" : tap ? "Tap" : thrown ? "Thrown" : !moved ? "Put down (didn't move)"
         : !inTime ? "Put down (held still too long)" : "Put down (hand too slow)",
       stillFor: Number.isFinite(stillFor) ? Math.round(stillFor) : null,
       handPx: lastSwing.length() * px, // shown even when it didn't count, to see what went wrong
@@ -732,7 +868,14 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       b.allowSleep = true;
       b.wakeUp();
       die.throwStyle = null;
-      if (tap) {
+      if (stack) {
+        // Set it square on top: lined up with the die below, a hair above its top face
+        const base = stack.body;
+        alignedOn(die, stack, b.quaternion);
+        b.position.set(base.position.x, base.position.y + 1.01, base.position.z);
+        b.velocity.set(0, 0, 0);
+        b.angularVelocity.set(0, 0, 0);
+      } else if (tap) {
         // Quick tap on a die: a little hop
         const k = pace();
         b.velocity.set(rand(-1.2, 1.2) * k, Math.sqrt(2 * tune.gravity * tune.hopHeight), rand(-1.2, 1.2) * k);
@@ -757,7 +900,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     // follow-through still counts, so the throw goes as fast as the swipe.
     // Only if the hand was moving when it let go, or the press was quick: a deliberate
     // put-down (held still, then let go) stays put.
-    if (e && pointerType !== "touch" && end && (inTime || now - downTime < TAP_MS)) {
+    if (!stack && e && pointerType !== "touch" && end && (inTime || now - downTime < TAP_MS)) {
       follow = {
         dice: held, pair, pointerId: e.pointerId, pointerType, t0: now, tapped: tap,
         samples: [{ t: now, x: end.x, z: end.z }],
