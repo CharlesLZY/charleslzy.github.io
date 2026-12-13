@@ -43,7 +43,6 @@
   cursor: pointer;
 }
 .dice-debug button:hover { border-color: var(--accent); color: var(--accent); }
-.dice-debug button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
 /* Icon-only buttons: no box, just the line icon */
 .dice-debug button.icon {

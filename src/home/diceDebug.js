@@ -32,7 +32,6 @@ export function createDebugPanel(tray) {
   // ---- Header
   const header = el("header");
   header.append(el("h2", "", "Dice tuning"));
-  const rollBtn = button("Roll", "primary", () => tray.roll());
   const resetBtn = iconButton(ICONS.reset, "Reset all", resetAll);
   // The panel sits at the bottom of the screen: the chevron points down to fold it to its
   // header, and up (CSS turns it) to open it again
@@ -44,7 +43,7 @@ export function createDebugPanel(tray) {
   });
   foldBtn.classList.add("fold");
   foldBtn.setAttribute("aria-expanded", "true");
-  header.append(rollBtn, resetBtn, foldBtn);
+  header.append(resetBtn, foldBtn);
 
   // ---- Live readouts
   const readout = el("div", "readout");
