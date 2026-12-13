@@ -1,0 +1,111 @@
+/* ---------- Hero ---------- */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  align-items: center;
+  gap: 8px 28px;
+  padding-top: 40px;
+}
+.hero.no-dice { grid-template-columns: 1fr; }
+
+.hero h1 {
+  margin: 0;
+  font-size: clamp(36px, 8vw, 52px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+.hero h1 .dot,
+.brand .dot { color: var(--accent); }
+.hero-cn {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 18px;
+  letter-spacing: 2px;
+}
+.hero-lead {
+  margin: 18px 0 0;
+  max-width: 520px;
+  color: #cfcfcf;
+  font-size: 17px;
+}
+.hero-lead strong { color: var(--accent); font-weight: 600; }
+
+.hero-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.hero-links .chip { padding: 7px 15px; font-size: 14px; }
+
+/* Empty spot where the dice rest at first (they can roll anywhere on the page) */
+.hero-dice {
+  position: relative;
+  height: 190px;
+  border-radius: 12px;
+}
+.hero-dice:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* While the dice are away, the spot shows where they belong (diceTray.js places the
+   outlines); clicking it calls them back */
+.dice-home {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.hero-dice.dice-away { cursor: pointer; }
+.hero-dice.dice-away .dice-home { opacity: 1; }
+.dice-home span {
+  position: absolute;
+  border: 1.5px dashed var(--faint);
+  border-radius: 22%;
+  transition: border-color 0.2s;
+}
+.dice-home span.taken { visibility: hidden; }
+.hero-dice.dice-away:hover .dice-home span { border-color: var(--accent); }
+
+/* Transparent canvas laid over the page around what's on screen (diceTray.js sets its
+   top and height). It scrolls with the page and ignores the pointer; diceTray.js takes
+   over only presses that land on a die. */
+.dice-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 10;
+  pointer-events: none;
+}
+.dice-layer canvas { display: block; }
+html.dice-hover, html.dice-hover * { cursor: grab !important; }
+html.dice-grabbing, html.dice-grabbing * { cursor: grabbing !important; user-select: none; }
+@media print { .dice-layer { display: none; } }
+
+@media (max-width: 640px) {
+  .hero { grid-template-columns: 1fr; }
+  .hero-dice { height: 110px; margin-top: 4px; }
+}
+
+/* ---------- Timeline ---------- */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 2px solid var(--border);
+}
+.timeline li {
+  position: relative;
+  padding: 0 0 18px 20px;
+  display: flex;
+  flex-direction: column;
+}
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--accent);
+}
+.tl-org { font-weight: 600; font-size: 17px; }
+.tl-role { color: var(--muted); font-size: 15px; }

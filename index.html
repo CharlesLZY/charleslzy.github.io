@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2a2a2a">
+  <meta name="description" content="Charles Liang (梁致远) — software engineer at Microsoft on Azure App Configuration.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Charles Liang</title>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Charles Liang<span class="dot">.</span></a>
+    <nav>
+      <a href="/tools/">Tools</a>
+      <a href="https://github.com/CharlesLZY" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <!-- Intro -->
+    <section class="hero" id="hero">
+      <div class="hero-text">
+        <h1>Hi, I'm Charles<span class="dot">.</span></h1>
+        <p class="hero-cn">梁致远</p>
+        <p class="hero-lead">
+          Software engineer at Microsoft, building
+          <strong>Azure App Configuration</strong>.
+          Off the clock I play Warhammer — which mostly means rolling a lot of dice.
+        </p>
+        <div class="hero-links">
+          <a class="chip" href="mailto:charlesliangzhiyuan@gmail.com">Email</a>
+          <a class="chip" href="https://www.instagram.com/charlesliangzhy/" target="_blank" rel="noopener">Instagram</a>
+          <a class="chip" href="https://github.com/CharlesLZY" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
+      <!-- Easter egg: a pair of 3D dice you can roll, grab and flick (src/home/diceTray.js) -->
+      <div class="hero-dice" id="dice" tabindex="0" role="button"
+           aria-label="A pair of dice. Click or press Space to roll them."></div>
+    </section>
+
+    <!-- Experience & education -->
+    <section class="section">
+      <h2 class="section-title">Experience</h2>
+      <ol class="timeline">
+        <li>
+          <span class="tl-org">Microsoft</span>
+          <span class="tl-role">Software Engineer · Azure App Configuration</span>
+        </li>
+        <li>
+          <span class="tl-org">University of Pennsylvania</span>
+          <span class="tl-role">Master's, Computer and Information Science</span>
+        </li>
+        <li>
+          <span class="tl-org">ShanghaiTech University</span>
+          <span class="tl-role">Bachelor's, Computer Science</span>
+        </li>
+      </ol>
+    </section>
+
+    <!-- Projects -->
+    <section class="section">
+      <h2 class="section-title">Projects</h2>
+      <div class="link-list">
+        <a class="card link-card" href="https://fishpond-math-hammer.net/attack-simulator" target="_blank" rel="noopener">
+          <h3>Fishpond Math Hammer<span class="arrow">↗</span></h3>
+          <p>Warhammer toolkit: attack simulator, dice calculator, cheat sheets and a tactical board.</p>
+        </a>
+        <a class="card link-card" href="/tools/">
+          <h3>Tools<span class="arrow">→</span></h3>
+          <p>Small ad-hoc apps I build for everyday life, like a room layout planner for moving.</p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">© <span id="year"></span> Charles</footer>
+
+  <script type="module" src="/src/home/main.js"></script>
+</body>
+</html>

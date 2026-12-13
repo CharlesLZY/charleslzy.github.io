@@ -1,0 +1,103 @@
+/* Debug panel for the dice (only loaded with ?debug) */
+
+.dice-debug {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  width: 380px;
+  max-height: min(78vh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #2b2b2b;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dice-debug header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: #2e2e2e;
+  border-bottom: 1px solid var(--border);
+}
+.dice-debug h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+
+.dice-debug button {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #262626;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dice-debug button:hover { border-color: var(--accent); color: var(--accent); }
+.dice-debug button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.dice-debug button.fold { width: 28px; padding: 4px 0; }
+
+.dice-debug .readout {
+  padding: 8px 12px 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.dice-debug .readout > div { display: flex; align-items: center; gap: 8px; }
+.dice-debug .readout .label { width: 84px; flex-shrink: 0; color: var(--muted); }
+.dice-debug .readout .good { color: #4ade80; font-weight: 600; }
+.dice-debug .readout .warn { color: var(--accent); font-weight: 600; }
+.dice-debug .hint { margin: 0; padding: 2px 12px 8px; color: var(--faint); font-size: 11px; border-bottom: 1px solid var(--border); }
+
+.dice-debug section { padding: 4px 12px 10px; }
+.dice-debug h3 {
+  margin: 10px 0 2px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+.dice-debug .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 8px;
+  margin-top: 6px;
+}
+.dice-debug .row label { display: flex; flex-direction: column; }
+.dice-debug .row .key { color: var(--faint); font-size: 10.5px; }
+.dice-debug .row output {
+  min-width: 48px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.dice-debug .row.changed output { color: var(--accent); font-weight: 600; }
+.dice-debug .row input[type=range] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.dice-debug.folded > :not(header) { display: none; }
+
+@media (max-width: 600px) {
+  .dice-debug {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 52vh;
+  }
+}

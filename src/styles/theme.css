@@ -1,0 +1,125 @@
+/* Shared look for every page: dark charcoal, amber accent, Fredoka.
+   Same palette as Fishpond Math Hammer. */
+@import url("https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap");
+
+:root {
+  --bg: #2a2a2a;
+  --surface: #333333;
+  --card: #3a3a3a;
+  --border: #4a4a4a;
+  --text: #e8e8e8;
+  --muted: #a3a3a3;
+  --faint: #7a7a7a;
+  --accent: #fbbf24;
+  --accent-ink: #1a1a1a;
+  --radius: 10px;
+
+  font-family: "Fredoka", system-ui, sans-serif;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-height: 100vh; }
+
+a { color: inherit; }
+
+::selection { background: var(--accent); color: var(--accent-ink); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ---------- Top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 22px 20px;
+}
+.brand {
+  font-weight: 700;
+  font-size: 18px;
+  text-decoration: none;
+}
+.brand .dot { color: var(--accent); }
+.topbar nav { display: flex; gap: 20px; }
+.topbar nav a {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 15px;
+  text-decoration: none;
+  transition: color .15s;
+}
+.topbar nav a:hover,
+.topbar nav a[aria-current="page"] { color: var(--accent); }
+
+/* ---------- Page body ---------- */
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 8px 20px 40px;
+}
+
+.section { margin-top: 48px; }
+
+.section-title {
+  margin: 0 0 14px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Card link: lifts its left edge to amber on hover, like Fishpond stat cards */
+.link-card {
+  display: block;
+  padding: 16px 18px;
+  text-decoration: none;
+  border-left: 4px solid var(--border);
+  transition: border-color .15s, transform .15s;
+}
+.link-card:hover { border-left-color: var(--accent); transform: translateX(2px); }
+.link-card h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+.link-card h3 .arrow { color: var(--accent); margin-left: 4px; }
+.link-card p { margin: 0; color: var(--muted); font-size: 14px; }
+.link-list { display: grid; gap: 12px; }
+
+/* ---------- Chips ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #262626;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .4px;
+  text-decoration: none;
+  transition: border-color .15s, color .15s;
+}
+a.chip:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Footer ---------- */
+.footer {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+  color: var(--faint);
+  font-size: 13px;
+}

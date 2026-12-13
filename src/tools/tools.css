@@ -1,0 +1,11 @@
+.brand .dot { color: var(--accent); }
+
+.page-title {
+  margin: 28px 0 0;
+  font-size: clamp(32px, 7vw, 44px);
+  font-weight: 700;
+}
+.page-sub { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+
+.footer a { color: var(--muted); text-decoration: none; }
+.footer a:hover { color: var(--accent); }
