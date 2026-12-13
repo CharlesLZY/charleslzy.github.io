@@ -1,7 +1,6 @@
 // How the dice easter egg feels. The physics values listed in PANEL at the bottom (bounce,
 // gravity, friction) can be tuned live in the debug panel: open the page with ?debug
-// (e.g. http://localhost:5173/?debug). Its "Copy changes" button copies the values you
-// changed, ready to paste over the lines below. Everything else is tuned here.
+// (e.g. http://localhost:5173/?debug). Everything else is tuned here.
 //
 // Units: one world unit = one die. Speeds are in dice per second.
 

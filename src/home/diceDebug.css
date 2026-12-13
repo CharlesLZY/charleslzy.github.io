@@ -44,7 +44,30 @@
 }
 .dice-debug button:hover { border-color: var(--accent); color: var(--accent); }
 .dice-debug button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.dice-debug button.fold { width: 28px; padding: 4px 0; }
+
+/* Icon-only buttons: no box, just the line icon */
+.dice-debug button.icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.dice-debug button.icon:hover { color: var(--accent); }
+.dice-debug button.icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+.dice-debug.folded button.fold svg { transform: rotate(180deg); }
 
 .dice-debug .readout {
   padding: 8px 12px;

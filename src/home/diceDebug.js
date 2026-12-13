@@ -2,7 +2,6 @@
 //
 // Sliders change the values live. Changes are kept in this browser (localStorage) so they
 // survive a reload, but only apply in debug mode: normal visits always use diceTuning.js.
-// "Copy changes" copies the changed values as lines you can paste into DEFAULTS in diceTuning.js.
 
 import "./diceDebug.css";
 import { DEFAULTS, PANEL } from "./diceTuning.js";
@@ -34,16 +33,18 @@ export function createDebugPanel(tray) {
   const header = el("header");
   header.append(el("h2", "", "Dice tuning"));
   const rollBtn = button("Roll", "primary", () => tray.roll());
-  const copyBtn = button("Copy changes", "", copyChanges);
-  const resetBtn = button("Reset all", "", resetAll);
-  // The panel sits at the bottom of the screen: ▾ folds it down to its header, ▴ opens it up
-  const foldBtn = button("▾", "fold", () => {
+  const resetBtn = iconButton(ICONS.reset, "Reset all", resetAll);
+  // The panel sits at the bottom of the screen: the chevron points down to fold it to its
+  // header, and up (CSS turns it) to open it again
+  const foldBtn = iconButton(ICONS.chevron, "Collapse", () => {
     const folded = panel.classList.toggle("folded");
-    foldBtn.textContent = folded ? "▴" : "▾";
     foldBtn.title = folded ? "Expand" : "Collapse";
+    foldBtn.setAttribute("aria-label", foldBtn.title);
+    foldBtn.setAttribute("aria-expanded", String(!folded));
   });
-  foldBtn.title = "Collapse";
-  header.append(rollBtn, copyBtn, resetBtn, foldBtn);
+  foldBtn.classList.add("fold");
+  foldBtn.setAttribute("aria-expanded", "true");
+  header.append(rollBtn, resetBtn, foldBtn);
 
   // ---- Live readouts
   const readout = el("div", "readout");
@@ -120,19 +121,6 @@ export function createDebugPanel(tray) {
     rows.forEach((_, key) => show(key));
     save();
   }
-
-  async function copyChanges() {
-    const keys = changed();
-    const text = keys.length
-      ? keys.map((k) => `  ${k}: ${tune[k]},`).join("\n")
-      : "// (no changes from diceTuning.js)";
-    try {
-      await navigator.clipboard.writeText(text);
-      flash(copyBtn, keys.length ? `Copied ${keys.length}` : "No changes");
-    } catch {
-      window.prompt("Copy these values:", text); // clipboard blocked (e.g. plain http on a phone)
-    }
-  }
 }
 
 // ---------- small helpers ----------
@@ -151,6 +139,30 @@ function button(text, className, onClick) {
   return b;
 }
 
+// Line icons (24×24, drawn with the current text color)
+const ICONS = {
+  reset: ["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"], // circular arrow
+  chevron: ["M6 9l6 6 6-6"],
+};
+
+/** A borderless button that is just an icon; `label` is its tooltip and accessible name */
+function iconButton(paths, label, onClick) {
+  const b = button("", "icon", onClick);
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  b.append(svg);
+  return b;
+}
+
 function line(label, value, tone = "") {
   const d = el("div");
   d.append(el("span", "label", label), el("span", tone, value));
@@ -162,8 +174,3 @@ function format(value, step) {
   return Number(value).toFixed(decimals);
 }
 
-function flash(btn, text) {
-  const old = btn.textContent;
-  btn.textContent = text;
-  setTimeout(() => { btn.textContent = old; }, 1400);
-}
