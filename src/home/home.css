@@ -14,13 +14,11 @@
   font-weight: 700;
   line-height: 1.1;
 }
-.hero h1 .dot,
-.brand .dot { color: var(--accent); }
-.hero-cn {
+.hero-name {
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 18px;
-  letter-spacing: 2px;
+  letter-spacing: 0.5px;
 }
 .hero-lead {
   margin: 18px 0 0;

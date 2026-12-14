@@ -46,6 +46,10 @@ export const DEFAULTS = {
   shakeSpin: 26,         // tumbling speed of dice shaken hard (rad/s)
   shakeWobble: 0.35,     // how far shaken dice slosh around inside the hand
   shakeFade: 0.3,        // seconds for shaking to die down once the hand moves smoothly
+  shakeFull: 1.2,        // seconds of hard shaking for the liveliest roll once the dice are let go
+  shakeRollMin: 10,      // dice shaken for a while leave the hand at least this fast (dice/s)...
+  shakeRollMax: 16,      // ...up to this fast after a long shake...
+  shakeRollSpin: 1.2,    // ...and then roll forward this much harder (+120%), tumbling over and over
 
   // ---- Look
   dieSize: 0.75,         // scale on the dice's on-screen size

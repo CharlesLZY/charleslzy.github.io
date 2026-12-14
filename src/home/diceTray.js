@@ -65,10 +65,16 @@ const HOLD_MAX_ACCEL = 1500; // cap on the hold spring, so a far-away die flies 
 const TAP_MS = 250;          // a press shorter than this without moving is a tap
 const FLICK_MIN = 12;        // after a tap or a put-down, the pointer must speed past this (dice/s) to flick
 const FLICK_SPAN_MS = 40;    // a flick's speed is measured over the pointer's last this-many ms
-const STACK_IN = 0.7;        // a held die parks over the other one when the pointer comes this close
+const STACK_IN = 0.3;        // a held die parks over the other one when the pointer rests this close
                              // (in dice, on screen) to that die's top face...
-const STACK_OUT = 1.2;       // ...and comes back to the hand when the pointer goes this far away
-const STACK_HOVER = 0.25;    // gap it parks at above the other die
+const STACK_IN_SPEED = 3;    // ...moving slower than this (dice/s)...
+const STACK_DWELL_MS = 120;  // ...for this long. A die swept across or thrown at it just hits it.
+const STACK_OUT = 0.6;       // it comes back to the hand when the pointer goes this far away
+const STACK_HOVER = 1;       // it hangs this far above the other die; letting go drops it onto it
+const SHAKE_MIN = 0.25;      // shaking for less than this share of shakeFull (a wind-up, a wiggle) doesn't count
+const SHAKE_DRAIN_S = 0.8;   // once the hand stops shaking, the shake "charge" drains in this long
+const MAX_SPEED = 50;        // dice/s: nothing moves faster, so nothing can get through a wall
+const MAX_SPIN = 80;         // rad/s
 const FLAT_DOT = 0.94;       // a die is "flat" when one of its axes points this close to straight up
 const MAX_NUDGES = 4;        // give up re-nudging a die that rests on an edge after this many tries
 const REF_GRAVITY = 50;      // the tosses, hops and nudges below are written for this gravity (see pace())
@@ -197,11 +203,17 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   const still = new Vector3();
   const lined = new CANNON.Quaternion();
   world.addEventListener("postStep", holdStep);
+  world.addEventListener("postStep", capSpeeds);
 
   function holdStep() {
     if (!grab) return;
     // 0 = hand calm or just dragging, 1 = shaken hard
     const s = Math.max(0, (grab.shake - tune.shakeStart) / (1 - tune.shakeStart));
+    // How long the dice have been shaken: fills while they're shaken, drains once the hand
+    // settles. Dice shaken for a while come out of the hand rolling (see release).
+    grab.charge = s > 0
+      ? Math.min(1, grab.charge + (s * STEP) / tune.shakeFull)
+      : Math.max(0, grab.charge - STEP / SHAKE_DRAIN_S);
     const t = performance.now() / 1000;
     const n = grab.dice.length;
     // The hand's speed is only known from move events: once they stop, the hand has stopped.
@@ -296,15 +308,56 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     dice.push(die);
   }
 
-  // How close the die is to lying flat on one of its faces (1 = perfectly flat)
-  const axis = new CANNON.Vec3();
+  // ---------- Keeping the dice on the table ----------
+
+  // A speed limit, so that no collision, however violent, can shoot a die through a wall
+  function capSpeeds() {
+    for (const d of dice) {
+      const v = d.body.velocity.length();
+      if (v > MAX_SPEED) d.body.velocity.scale(MAX_SPEED / v, d.body.velocity);
+      const w = d.body.angularVelocity.length();
+      if (w > MAX_SPIN) d.body.angularVelocity.scale(MAX_SPIN / w, d.body.angularVelocity);
+    }
+  }
+
+  // Last line of defence: a die that somehow ends up off the table (outside the walls, on the
+  // lid, under the floor, or with broken numbers) is put back where it can be seen, dropping
+  // into the middle of the screen (or into the hand, if it's held)
+  function rescueLost() {
+    for (const d of dice) {
+      const b = d.body;
+      const p = b.position;
+      const q = b.quaternion;
+      const v = b.velocity;
+      const w = b.angularVelocity;
+      const broken = ![p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z].every(Number.isFinite);
+      const off = p.x < bounds.xMin - 0.3 || p.x > bounds.xMax + 0.3 || p.z < bounds.zMin - 0.3
+        || p.z > bounds.zMax + 0.3 || p.y < -0.5 || p.y > CEILING + 0.6;
+      if (!broken && !off) continue;
+      console.warn("[dice] a die left the table and was put back", { x: p.x, y: p.y, z: p.z });
+      const held = grab?.dice.includes(d);
+      const x = held ? grab.target.x : (window.scrollX + window.innerWidth / 2) / px;
+      const z = held ? grab.target.z : (window.scrollY + window.innerHeight / 2) / (px * COS);
+      p.set(clampX(x + rand(-0.5, 0.5)), held ? tune.lift : 2, clampZ(z + rand(-0.5, 0.5)));
+      if (!Number.isFinite(q.x + q.y + q.z + q.w)) q.set(0, 0, 0, 1);
+      q.normalize();
+      b.velocity.set(0, 0, 0);
+      b.angularVelocity.set(0, 0, 0);
+      b.force.set(0, 0, 0);
+      b.torque.set(0, 0, 0);
+      b.wakeUp();
+    }
+  }
+
   // ---------- Stacking ----------
 
   // While one die is held on its own: is the pointer over the other die (as seen on screen)?
-  // Then the held die parks just above it, lined up, and letting go stacks it (see release).
+  // Then the held die hangs right above it, lined up, and letting go drops it on (see release).
   // The angled view makes a die carried high look as if it's over the other one when it's
   // really in front of it, so the match is made where the eye makes it: on screen.
-  function aimStack(e) {
+  // Runs on every move and every frame, so a pointer that stops dead on the target still parks
+  function aimStack() {
+    if (!grab) return;
     if (grab.dice.length !== 1) {
       grab.stackOn = null;
       return;
@@ -317,8 +370,8 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       if (d === held || d.body.velocity.length() > 1 || flatness(d) < FLAT_DOT) continue;
       onScreen.set(d.body.position.x, d.body.position.y + 0.5, d.body.position.z).project(camera);
       const dist = Math.hypot(
-        e.clientX - (r.left + ((onScreen.x + 1) / 2) * r.width),
-        e.clientY - (r.top + ((1 - onScreen.y) / 2) * r.height),
+        grab.clientX - (r.left + ((onScreen.x + 1) / 2) * r.width),
+        grab.clientY - (r.top + ((1 - onScreen.y) / 2) * r.height),
       ) / px;
       if (dist < bestDist) {
         bestDist = dist;
@@ -330,7 +383,19 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       grab.stackArmed = bestDist > STACK_OUT;
       return;
     }
-    grab.stackOn = best && bestDist < (grab.stackOn ? STACK_OUT : STACK_IN) ? best : null;
+    if (grab.stackOn) {
+      if (best !== grab.stackOn || bestDist > STACK_OUT) grab.stackOn = null;
+      return;
+    }
+    const now = performance.now();
+    const speed = now - grab.lastMoveTime > 40 ? 0 : grab.velocity.length();
+    if (!best || bestDist > STACK_IN || speed > STACK_IN_SPEED) {
+      grab.stackAimSince = 0;
+    } else if (!grab.stackAimSince) {
+      grab.stackAimSince = now;
+    } else if (now - grab.stackAimSince >= STACK_DWELL_MS) {
+      grab.stackOn = best;
+    }
   }
 
   // Orientation that puts `die` square on `base`: the face that's up now stays up, and its
@@ -364,10 +429,12 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const side = Math.abs(up.x) > 0.5 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0);
     const facing = side.clone().applyQuaternion(qDie).setY(0).normalize();
     // the base's sides, flat on the floor: take the one closest to where the die's side faces
-    const dir = pick(qBase, (w) => (Math.abs(w.y) > 0.5 ? -Infinity : w.setY(0).normalize().dot(facing))).w;
+    const flat = pick(qBase, (w) => (Math.abs(w.y) > 0.5 ? -Infinity : w.setY(0).normalize().dot(facing)));
+    if (!flat) return out.copy(q); // the base is up on an edge: leave the die as it is
     mLocal.makeBasis(side, up, new Vector3().crossVectors(side, up)).transpose();
-    mWorld.makeBasis(dir, UP, new Vector3().crossVectors(dir, UP));
-    qOut.setFromRotationMatrix(mWorld.multiply(mLocal));
+    mWorld.makeBasis(flat.w, UP, new Vector3().crossVectors(flat.w, UP));
+    qOut.setFromRotationMatrix(mWorld.multiply(mLocal)).normalize();
+    if (![qOut.x, qOut.y, qOut.z, qOut.w].every(Number.isFinite)) return out.copy(q);
     return out.set(qOut.x, qOut.y, qOut.z, qOut.w);
   }
 
@@ -398,6 +465,8 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     }
   }
 
+  // How close the die is to lying flat on one of its faces (1 = perfectly flat)
+  const axis = new CANNON.Vec3();
   function flatness(die) {
     let best = 0;
     for (const a of AXES) {
@@ -453,7 +522,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const cz = (zMin + zMax) / 2;
     const hx = (xMax - xMin) / 2 + 1;
     const hz = (zMax - zMin) / 2 + 1;
-    const T = 1; // thick walls so fast dice can't tunnel through
+    const T = 5; // thick walls (10 dice) so nothing fast can tunnel through
     const box = (x, y, z, ex, ey, ez) => {
       const b = new CANNON.Body({ mass: 0, material: wallMat, shape: new CANNON.Box(new CANNON.Vec3(ex, ey, ez)) });
       b.position.set(x, y, z);
@@ -620,7 +689,9 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   function frame(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
+    aimStack();
     world.step(STEP, dt, 8);
+    rescueLost();
     settleStacks(dt);
     render();
 
@@ -718,8 +789,12 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
       velocity: new Vector3(),
       rawVelocity: null, // last unsmoothed hand velocity, for spotting shakes
       shake: 0,
+      charge: 0,          // how long the dice have been shaken, 0..1 (see holdStep)
       stackOn: null,      // the other die, while the held one is parked above it to be stacked
       stackArmed: false,  // stacking starts once the pointer has been away from the other die
+      stackAimSince: 0,   // when the pointer came to rest on the other die (0: it isn't)
+      clientX: e.clientX, // where the pointer is on screen
+      clientY: e.clientY,
       scoopTimer: setTimeout(scoop, tune.scoopMs),
     };
     // A die resting on the other one sleeps (see settleStacks): wake both, so taking one off
@@ -816,7 +891,9 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     grab.last.copy(target);
     grab.lastTime = now;
     grab.target.copy(target);
-    aimStack(e);
+    grab.clientX = e.clientX;
+    grab.clientY = e.clientY;
+    aimStack();
     wake();
   });
 
@@ -828,7 +905,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
   // last bit of movement as the finger lifts. A put-down holds still for longer first.
   function release(e) {
     if (!grab) return;
-    const { dice: held, downTime, samples, scoopTimer, pointerType, startX, startY, stackOn } = grab;
+    const { dice: held, downTime, samples, scoopTimer, pointerType, startX, startY, stackOn, charge, rawVelocity } = grab;
     let { lastMoveTime } = grab;
     // A press too short for any move event in between still moved if it came up elsewhere
     const moved = grab.moved || (!!e && Math.hypot(e.clientX - startX, e.clientY - startY) > 6);
@@ -847,32 +924,45 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const stillFor = now - lastMoveTime; // how long the hand had stopped before letting go
     const inTime = moved && stillFor <= tune.releaseGraceMs;
     const lastSwing = handVelocity(samples, lastMoveTime); // the hand's last movement
-    const hand = inTime ? lastSwing : new Vector3();
+    let hand = inTime ? lastSwing : new Vector3();
 
-    // Parked over the other die: letting go stacks it. (To throw it instead, the hand moves
-    // away first, which takes it out of parking.)
-    const stack = stackOn;
+    // Parked over the other die: letting go stacks it, unless the hand was flinging it
+    const stack = stackOn && !(stillFor < 80 && lastSwing.length() > 6) ? stackOn : null;
     const tap = !stack && held.length === 1 && !moved && now - downTime < TAP_MS;
-    const thrown = !stack && inTime && hand.length() > 2;
+    // Dice shaken for a while come out rolling, however little the hand moves as it lets go:
+    // after a shake, that last bit of movement is just the shake ending. The longer the shake,
+    // the faster they leave the hand, and the more they roll over.
+    const shaken = !stack && !tap && charge >= SHAKE_MIN ? charge : 0;
+    if (shaken) {
+      const least = handFor(tune.shakeRollMin + (tune.shakeRollMax - tune.shakeRollMin) * shaken, pointerType);
+      if (hand.length() < least) hand = rollDirection(hand, lastSwing, rawVelocity).multiplyScalar(least);
+    }
+    const thrown = !stack && hand.length() > 2 && (inTime || shaken > 0);
     const pair = held.length > 1;
 
     stats.release = {
-      kind: stack ? "Stacked" : tap ? "Tap" : thrown ? "Thrown" : !moved ? "Put down (didn't move)"
+      kind: stack ? "Stacked" : tap ? "Tap" : thrown ? (shaken ? `Thrown (shaken ${Math.round(shaken * 100)}%)` : "Thrown")
+        : !moved ? "Put down (didn't move)"
         : !inTime ? "Put down (held still too long)" : "Put down (hand too slow)",
       stillFor: Number.isFinite(stillFor) ? Math.round(stillFor) : null,
       handPx: lastSwing.length() * px, // shown even when it didn't count, to see what went wrong
       launch: 0,
     };
+    // Where each die sits in the hand, from the middle (a pair spreads out from there, see launch)
+    const midX = held.reduce((sum, d) => sum + d.body.position.x, 0) / held.length;
+    const midZ = held.reduce((sum, d) => sum + d.body.position.z, 0) / held.length;
     for (const die of held) {
       const b = die.body;
       b.allowSleep = true;
       b.wakeUp();
       die.throwStyle = null;
+      die.inHand = { x: b.position.x - midX, z: b.position.z - midZ };
       if (stack) {
-        // Set it square on top: lined up with the die below, a hair above its top face
+        // Line it up right above the die below and let it drop onto it
         const base = stack.body;
         alignedOn(die, stack, b.quaternion);
-        b.position.set(base.position.x, base.position.y + 1.01, base.position.z);
+        const top = base.position.y + 1;
+        b.position.set(base.position.x, clamp(b.position.y, top + 0.02, top + STACK_HOVER + 0.15), base.position.z);
         b.velocity.set(0, 0, 0);
         b.angularVelocity.set(0, 0, 0);
       } else if (tap) {
@@ -881,7 +971,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
         b.velocity.set(rand(-1.2, 1.2) * k, Math.sqrt(2 * tune.gravity * tune.hopHeight), rand(-1.2, 1.2) * k);
         b.angularVelocity.set(rand(-16, 16) * k, rand(-16, 16) * k, rand(-16, 16) * k);
       } else if (thrown) {
-        launch(die, throwVelocity(hand, pointerType), pair);
+        launch(die, throwVelocity(hand, pointerType), pair, shaken);
       } else if (pair) {
         // Let go of both without throwing: they tumble out of your hand and roll in place
         const k = pace();
@@ -993,18 +1083,43 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     return v;
   }
 
+  // The hand speed that throwVelocity turns into a launch this fast
+  function handFor(speed, pointerType) {
+    const scale = pointerType === "touch" ? tune.throwTouch : tune.throwMouse;
+    return (tune.throwMax * Math.atanh(Math.min(speed / tune.throwMax, 0.95))) / scale;
+  }
+
+  // Which way shaken dice go: the way the hand was last going, if it was going anywhere,
+  // otherwise any way at all
+  function rollDirection(...ways) {
+    const way = ways.find((v) => v && Math.hypot(v.x, v.z) > 1);
+    if (way) return new Vector3(way.x, 0, way.z).normalize();
+    const angle = rand(0, Math.PI * 2);
+    return new Vector3(Math.cos(angle), 0, Math.sin(angle));
+  }
+
   // Send a die off with throw velocity v: a low arc, rolling forward like a thrown die (it
   // tumbles end over end, which is also what stops it). Any tumbling from a shake carries on.
-  // Two dice thrown together get slightly different speeds so they split up. The random parts
-  // are picked once per throw, so a follow-through can update the throw without re-rolling them.
-  function launch(die, v, pair) {
+  // Two dice thrown together spread out instead of running into each other: the one ahead
+  // goes a little faster, and each veers off to its own side. The random parts are picked once
+  // per throw, so a follow-through can update the throw without re-rolling them.
+  // Dice that were shaken for a while (0..1, see release) roll forward harder.
+  function launch(die, v, pair, shaken = 0) {
     const b = die.body;
     if (!die.throwStyle) {
+      const len = Math.hypot(v.x, v.z) || 1;
+      const ux = v.x / len;
+      const uz = v.z / len;
+      const at = die.inHand ?? { x: 0, z: 0 };
+      const ahead = at.x * ux + at.z * uz; // along the throw, in dice
+      const side = at.z * ux - at.x * uz;  // across it
+      const veer = (Math.abs(side) > 0.05 ? Math.sign(side) : ahead >= 0 ? 1 : -1) * rand(0.8, 1.6);
       die.throwStyle = {
-        scale: pair ? rand(0.93, 1.05) : 1,
-        dx: pair ? rand(-1, 1) : 0,
-        dz: pair ? rand(-1, 1) : 0,
+        scale: pair ? 1 + 0.08 * ahead + rand(-0.03, 0.03) : 1,
+        dx: pair ? -uz * veer + rand(-0.4, 0.4) : 0,
+        dz: pair ? ux * veer + rand(-0.4, 0.4) : 0,
         spin: b.angularVelocity.clone().scale(0.5).vadd(new CANNON.Vec3(rand(-3, 3), rand(-4, 4), rand(-3, 3))),
+        roll: tune.throwSpin * (1 + tune.shakeRollSpin * shaken),
       };
     }
     const st = die.throwStyle;
@@ -1013,7 +1128,7 @@ export function createDiceTray({ anchor, count = 2, tuning = {} }) {
     const speed = Math.hypot(vx, vz);
     const arc = Math.min(5, 1 + speed * tune.throwArc);
     b.velocity.set(vx, Math.max(b.velocity.y, arc), vz);
-    b.angularVelocity.set(vz * tune.throwSpin + st.spin.x, st.spin.y, -vx * tune.throwSpin + st.spin.z);
+    b.angularVelocity.set(vz * st.roll + st.spin.x, st.spin.y, -vx * st.roll + st.spin.z);
     if (stats.release) {
       stats.release.launch = Math.max(stats.release.launch, speed);
       if (stats.release.kind === "Thrown" && stats.release.launch < 4) stats.release.kind = "Thrown (light)";
